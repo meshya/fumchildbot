@@ -5,17 +5,10 @@ from typing import Annotated
 from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
-DEFAULT_BOT_NAME = "ربات والد و فرزند دانشجویی"
-DEFAULT_BOT_SHORT_DESCRIPTION = (
-    "همتایابی دانشجویی؛ اتصال دانشجویان جدید به هم‌رشته‌های سال بالایی "
-    "بر اساس دو رقم آخر شماره دانشجویی"
-)
-DEFAULT_BOT_DESCRIPTION = (
-    "ربات همتایابی والد و فرزند دانشجویی 🎓\n\n"
-    "• ثبت‌نام و تایید هویت با کارت دانشجویی\n"
-    "• اتصال خودکار به نزدیک‌ترین دانشجوی سال بالایی هم‌رشته "
-    "(مقایسه دایره‌ای دو رقم آخر شماره دانشجویی)\n"
-    "• امکان داشتن تا ۳ والد و سرپرستی تا ۳ فرزند"
+from fumchild.bot.texts import (
+    DEFAULT_BOT_DESCRIPTION,
+    DEFAULT_BOT_NAME,
+    DEFAULT_BOT_SHORT_DESCRIPTION,
 )
 
 

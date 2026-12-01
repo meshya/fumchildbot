@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from fumchild.bot.handlers import build_root_router
 from fumchild.bot.middlewares import DatabaseMiddleware
+from fumchild.bot.texts import ADMIN_COMMAND_SPECS, USER_COMMAND_SPECS
 from fumchild.config import Settings
 from fumchild.db.session import create_db_engine, create_session_factory
 
@@ -74,13 +75,7 @@ async def _configure_bot_profile(bot: Bot, settings: Settings) -> None:
 
 async def _configure_bot_commands(bot: Bot, settings: Settings) -> None:
     user_commands = [
-        BotCommand(command="start", description="شروع / منوی اصلی"),
-        BotCommand(command="parents", description="مشاهده والدهای من"),
-        BotCommand(command="children", description="مشاهده فرزندان من"),
-        BotCommand(command="request_parent", description="درخواست والد جدید"),
-        BotCommand(command="profile", description="پروفایل من"),
-        BotCommand(command="help", description="راهنما"),
-        BotCommand(command="cancel", description="لغو عملیات فعلی"),
+        BotCommand(command=cmd, description=desc) for cmd, desc in USER_COMMAND_SPECS
     ]
     try:
         await bot.set_my_commands(
@@ -92,9 +87,7 @@ async def _configure_bot_commands(bot: Bot, settings: Settings) -> None:
 
     admin_commands = [
         *user_commands,
-        BotCommand(command="admin", description="پنل مدیریت"),
-        BotCommand(command="majors", description="مدیریت رشته‌های تحصیلی"),
-        BotCommand(command="add_major", description="افزودن رشته جدید"),
+        *[BotCommand(command=cmd, description=desc) for cmd, desc in ADMIN_COMMAND_SPECS],
     ]
     for admin_id in settings.admin_ids:
         try:

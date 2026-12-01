@@ -5,7 +5,6 @@ from aiogram.types import Message, ReplyKeyboardRemove
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from fumchild.bot.keyboards import (
-    BTN_CANCEL,
     cancel_keyboard,
     main_menu_keyboard,
     reapply_inline_keyboard,
@@ -13,7 +12,17 @@ from fumchild.bot.keyboards import (
 )
 from fumchild.bot.states import RegistrationStates
 from fumchild.bot.texts import (
+    BTN_CANCEL,
     HELP_TEXT,
+    MSG_CANCELLED,
+    MSG_GREETING_DASHBOARD_PATTERN,
+    MSG_NO_MAJORS_ADMIN,
+    MSG_NO_MAJORS_USER,
+    MSG_NOTHING_TO_CANCEL,
+    MSG_QUICK_ACTIONS,
+    MSG_REG_PENDING_SUMMARY_PATTERN,
+    MSG_REG_REJECTED_SUMMARY,
+    MSG_REG_REJECTION_REASON_PATTERN,
     WELCOME_TEXT,
     format_profile_message,
     format_student_model_summary,
@@ -43,11 +52,7 @@ async def handle_cancel(
     else:
         reply_markup = ReplyKeyboardRemove()
 
-    text = (
-        "عملیات لغو شد."
-        if current_state is not None
-        else "در حال حاضر عملیات فعالی برای لغو وجود ندارد."
-    )
+    text = MSG_CANCELLED if current_state is not None else MSG_NOTHING_TO_CANCEL
     await message.answer(text, reply_markup=reply_markup)
 
 
@@ -74,17 +79,7 @@ async def handle_start(
     if student is None:
         active_majors = await list_active_majors(session)
         if not active_majors:
-            if is_admin:
-                await message.answer(
-                    "👋 سلام ادمین گرامی!\n\n"
-                    "هنوز هیچ رشته‌ای در ربات تعریف نشده است.\n"
-                    "ابتدا از دستور /majors یا /admin رشته‌های تحصیلی را اضافه کنید.",
-                )
-            else:
-                await message.answer(
-                    "⏳ هنوز لیست رشته‌های تحصیلی توسط ادمین تنظیم نشده است.\n"
-                    "لطفاً کمی بعد دوباره دستور /start را ارسال کنید.",
-                )
+            await message.answer(MSG_NO_MAJORS_ADMIN if is_admin else MSG_NO_MAJORS_USER)
             return
 
         await state.set_state(RegistrationStates.student_number)
@@ -94,20 +89,17 @@ async def handle_start(
     if student.status == StudentStatus.PENDING:
         summary = format_student_model_summary(student)
         await message.answer(
-            "⏳ <b>ثبت‌نام شما قبلاً ارسال شده و در انتظار تایید ادمین است.</b>\n\n"
-            f"{summary}\n\n"
-            "به محض تایید هویت توسط ادمین، از همین طریق به شما اطلاع داده می‌شود.",
+            MSG_REG_PENDING_SUMMARY_PATTERN.format(summary=summary),
             reply_markup=ReplyKeyboardRemove(),
         )
         return
 
     if student.status == StudentStatus.REJECTED:
-        text = (
-            "❌ <b>درخواست قبلی شما توسط ادمین رد شده است.</b>\n\n"
-            "برای ارسال مجدد اطلاعات و تصویر کارت دانشجویی روی دکمه زیر بزنید:"
-        )
+        text = MSG_REG_REJECTED_SUMMARY
         if student.rejection_reason:
-            text += f"\n\n📝 <b>توضیح ادمین:</b> {html.quote(student.rejection_reason)}"
+            text += MSG_REG_REJECTION_REASON_PATTERN.format(
+                reason=html.quote(student.rejection_reason)
+            )
         await message.answer(text, reply_markup=reapply_inline_keyboard())
         return
 
@@ -118,11 +110,14 @@ async def handle_start(
     )
     can_request = len(student.parent_links) < settings.max_parents_per_student
     await message.answer(
-        f"سلام {html.quote(student.full_name)}! 👋\n\n{profile_text}",
+        MSG_GREETING_DASHBOARD_PATTERN.format(
+            full_name=html.quote(student.full_name),
+            profile_text=profile_text,
+        ),
         reply_markup=main_menu_keyboard(is_admin=is_admin),
     )
     await message.answer(
-        "دسترسی سریع:",
+        MSG_QUICK_ACTIONS,
         reply_markup=student_actions_keyboard(can_request_parent=can_request),
     )
 

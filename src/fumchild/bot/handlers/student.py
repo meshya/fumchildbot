@@ -5,20 +5,33 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from fumchild.bot.callbacks import StudentMenuCallback
 from fumchild.bot.keyboards import (
-    BTN_MY_CHILDREN,
-    BTN_MY_PARENTS,
-    BTN_MY_PROFILE,
-    BTN_REQUEST_PARENT,
     main_menu_keyboard,
     reapply_inline_keyboard,
     student_actions_keyboard,
 )
+from fumchild.bot.notifications import notify_new_assignment
 from fumchild.bot.texts import (
+    BTN_MY_CHILDREN,
+    BTN_MY_PARENTS,
+    BTN_MY_PROFILE,
+    BTN_REQUEST_PARENT,
+    MSG_FALLBACK_APPROVED_PATTERN,
+    MSG_FALLBACK_PENDING,
+    MSG_FALLBACK_REJECTED,
+    MSG_FALLBACK_UNREGISTERED,
+    MSG_STU_NOT_REGISTERED,
+    MSG_STU_PENDING,
+    MSG_STU_REJECTED,
+    MSG_STU_REQ_ASSIGNED_PATTERN,
+    MSG_STU_REQ_MAX_PARENTS_PATTERN,
+    MSG_STU_REQ_NO_ELIGIBLE_PARENT,
+    MSG_STU_REQ_NOT_APPROVED,
+    MSG_STU_REQ_NOT_REGISTERED,
+    ROLE_LABEL_NEW_PARENT,
     format_children_list_message,
     format_parents_list_message,
     format_peer_block,
     format_profile_message,
-    notify_new_assignment,
 )
 from fumchild.config import Settings
 from fumchild.db.models import Student, StudentStatus
@@ -35,15 +48,11 @@ async def _ensure_approved_student(
 ) -> tuple[Student | None, str | None, bool]:
     student = await get_student_by_telegram_id(session, telegram_id, with_relations=True)
     if student is None:
-        return None, "شما هنوز ثبت‌نام نکرده‌اید. برای شروع دستور /start را ارسال کنید.", False
+        return None, MSG_STU_NOT_REGISTERED, False
     if student.status == StudentStatus.PENDING:
-        return None, "⏳ حساب شما هنوز در انتظار تایید ادمین است.", False
+        return None, MSG_STU_PENDING, False
     if student.status == StudentStatus.REJECTED:
-        return (
-            None,
-            "❌ درخواست ثبت‌نام قبلی شما رد شده است. برای ثبت‌نام مجدد اقدام کنید.",
-            True,
-        )
+        return None, MSG_STU_REJECTED, True
     return student, None, False
 
 
@@ -94,24 +103,23 @@ async def _handle_request_parent_action(
     )
 
     if result.status == ParentRequestStatus.STUDENT_NOT_FOUND:
-        await target.answer("شما هنوز ثبت‌نام نکرده‌اید. برای شروع /start را بزنید.")
+        await target.answer(MSG_STU_REQ_NOT_REGISTERED)
         return
 
     if result.status == ParentRequestStatus.NOT_APPROVED:
-        await target.answer("⏳ برای درخواست والد، ابتدا باید هویت شما توسط ادمین تایید شود.")
+        await target.answer(MSG_STU_REQ_NOT_APPROVED)
         return
 
     if result.status == ParentRequestStatus.MAX_PARENTS_REACHED:
         await target.answer(
-            f"✅ شما به حداکثر تعداد مجاز والد ({settings.max_parents_per_student} والد) رسیده‌اید."
+            MSG_STU_REQ_MAX_PARENTS_PATTERN.format(
+                max_parents=settings.max_parents_per_student
+            )
         )
         return
 
     if result.status == ParentRequestStatus.NO_ELIGIBLE_PARENT:
-        await target.answer(
-            "😔 در حال حاضر دانشجوی سال بالایی هم‌رشته با ظرفیت خالی برای شما یافت نشد.\n"
-            "به محض ثبت‌نام دانشجویان سال بالایی بیشتر در رشته شما، دوباره می‌توانید درخواست دهید."
-        )
+        await target.answer(MSG_STU_REQ_NO_ELIGIBLE_PARENT)
         return
 
     assignment = result.assignment
@@ -122,23 +130,25 @@ async def _handle_request_parent_action(
         assignment.parent,
         distance=assignment.circular_distance,
         slot=assignment.parent_slot,
-        role_label="والد جدید",
+        role_label=ROLE_LABEL_NEW_PARENT,
     )
     await target.answer(
-        f"🎉 <b>والد جدید به شما اختصاص یافت!</b> "
-        f"({result.current_parent_count} از {settings.max_parents_per_student})\n\n"
-        f"{parent_block}\n\n"
-        "می‌توانید از طریق لینک بالا با ایشان ارتباط بگیرید.",
+        MSG_STU_REQ_ASSIGNED_PATTERN.format(
+            current_count=result.current_parent_count,
+            max_parents=settings.max_parents_per_student,
+            parent_block=parent_block,
+        ),
         reply_markup=student_actions_keyboard(
             can_request_parent=result.current_parent_count < settings.max_parents_per_student
         ),
     )
-    await notify_new_assignment(
-        target.bot,
-        assignment,
-        notify_child=False,
-        notify_parent=True,
-    )
+    if target.bot is not None:
+        await notify_new_assignment(
+            target.bot,
+            assignment,
+            notify_child=False,
+            notify_parent=True,
+        )
 
 
 async def handle_profile(
@@ -273,18 +283,15 @@ async def handle_fallback(
         return
     student = await get_student_by_telegram_id(session, message.from_user.id)
     if student is None:
-        await message.answer("برای ثبت‌نام و شروع کار با ربات، دستور /start را ارسال کنید.")
+        await message.answer(MSG_FALLBACK_UNREGISTERED)
     elif student.status == StudentStatus.PENDING:
-        await message.answer("⏳ ثبت‌نام شما در حال بررسی توسط ادمین است.")
+        await message.answer(MSG_FALLBACK_PENDING)
     elif student.status == StudentStatus.REJECTED:
-        await message.answer(
-            "❌ درخواست قبلی شما رد شده است. برای ثبت‌نام مجدد /start را ارسال کنید."
-        )
+        await message.answer(MSG_FALLBACK_REJECTED)
     else:
         is_admin = message.from_user.id in settings.admin_ids
         await message.answer(
-            f"سلام {html.quote(student.full_name)}! "
-            "لطفاً از دکمه‌های منو یا دستور /help استفاده کنید.",
+            MSG_FALLBACK_APPROVED_PATTERN.format(full_name=html.quote(student.full_name)),
             reply_markup=main_menu_keyboard(is_admin=is_admin),
         )
 

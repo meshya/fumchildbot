@@ -18,10 +18,43 @@ from fumchild.bot.keyboards import (
     gender_inline_keyboard,
     major_selection_inline_keyboard,
 )
+from fumchild.bot.notifications import send_admin_verification_cards
 from fumchild.bot.states import RegistrationStates
 from fumchild.bot.texts import (
+    MSG_REG_ALREADY_ACTIVE_OR_PENDING,
+    MSG_REG_ASK_ACTIVE_MAJOR_AGAIN,
+    MSG_REG_ASK_CARD_PHOTO,
+    MSG_REG_ASK_GENDER,
+    MSG_REG_ASK_MAJOR,
+    MSG_REG_CANCELLED_ALERT,
+    MSG_REG_CANCELLED_TEXT,
+    MSG_REG_CONFIRM_FALLBACK,
+    MSG_REG_CONFIRM_PREVIEW_PATTERN,
+    MSG_REG_ERR_DUPLICATE_ID,
+    MSG_REG_ERR_INVALID_OPTION_ALERT,
+    MSG_REG_ERR_LENGTH_PATTERN,
+    MSG_REG_ERR_MAJOR_INACTIVE_ALERT,
+    MSG_REG_ERR_NAME_LENGTH,
+    MSG_REG_ERR_NAME_TYPE,
+    MSG_REG_ERR_NOT_DIGITS,
+    MSG_REG_ERR_PHOTO_AS_DOCUMENT,
+    MSG_REG_ERR_PHOTO_INVALID,
+    MSG_REG_ERR_STUDENT_ID_TYPE,
+    MSG_REG_GENDER_FALLBACK,
+    MSG_REG_INCOMPLETE_ALERT,
+    MSG_REG_MAJOR_FALLBACK,
+    MSG_REG_NO_ACTIVE_MAJORS,
+    MSG_REG_NO_ACTIVE_MAJORS_SHORT,
+    MSG_REG_REAPPLY_PROMPT,
+    MSG_REG_RESTART_PROMPT,
+    MSG_REG_STUDENT_ID_ACCEPTED_PATTERN,
+    MSG_REG_SUBMIT_ALREADY_ALERT,
+    MSG_REG_SUBMIT_DUPLICATE_ALERT,
+    MSG_REG_SUBMIT_DUPLICATE_TEXT,
+    MSG_REG_SUBMIT_MAJOR_INACTIVE_ALERT,
+    MSG_REG_SUBMIT_SUCCESS_ALERT,
+    MSG_REG_SUBMIT_SUCCESS_TEXT,
     format_student_summary_block,
-    send_admin_verification_cards,
 )
 from fumchild.config import Settings
 from fumchild.db.models import Gender, StudentStatus
@@ -47,22 +80,20 @@ async def handle_reapply_callback(
     existing = await get_student_by_telegram_id(session, callback.from_user.id)
     if existing is not None and existing.status != StudentStatus.REJECTED:
         if isinstance(callback.message, Message):
-            await callback.message.answer("حساب شما در حال حاضر فعال یا در انتظار بررسی است.")
+            await callback.message.answer(MSG_REG_ALREADY_ACTIVE_OR_PENDING)
         return
 
     active_majors = await list_active_majors(session)
     if not active_majors:
         if isinstance(callback.message, Message):
-            await callback.message.answer(
-                "⏳ در حال حاضر هیچ رشته فعالی در سیستم ثبت نشده است. لطفاً بعداً تلاش کنید."
-            )
+            await callback.message.answer(MSG_REG_NO_ACTIVE_MAJORS)
         return
 
     await state.clear()
     await state.set_state(RegistrationStates.student_number)
     if isinstance(callback.message, Message):
         await callback.message.answer(
-            "🔄 <b>ثبت‌نام مجدد</b>\n\nلطفاً <b>شماره دانشجویی</b> خود را ارسال کنید:",
+            MSG_REG_REAPPLY_PROMPT,
             reply_markup=cancel_keyboard(),
         )
 
@@ -85,15 +116,13 @@ async def process_student_number(
         )
     except InvalidStudentNumberError as exc:
         if exc.code == "not_digits":
-            await message.answer(
-                "❌ شماره دانشجویی فقط باید شامل ارقام باشد.\n"
-                "لطفاً شماره دانشجویی معتبر وارد کنید:"
-            )
+            await message.answer(MSG_REG_ERR_NOT_DIGITS)
         else:
             await message.answer(
-                f"❌ طول شماره دانشجویی باید بین {settings.min_student_id_length} تا "
-                f"{settings.max_student_id_length} رقم باشد.\n"
-                "لطفاً دوباره شماره دانشجویی خود را وارد کنید:"
+                MSG_REG_ERR_LENGTH_PATTERN.format(
+                    min_len=settings.min_student_id_length,
+                    max_len=settings.max_student_id_length,
+                )
             )
         return
 
@@ -102,10 +131,7 @@ async def process_student_number(
         parsed.student_number,
         exclude_telegram_id=message.from_user.id,
     ):
-        await message.answer(
-            "⚠️ این شماره دانشجویی قبلاً در ربات ثبت شده است.\n"
-            "اگر مطمئن هستید اشتباهی رخ داده، با ادمین تماس بگیرید یا شماره صحیح خود را وارد کنید:"
-        )
+        await message.answer(MSG_REG_ERR_DUPLICATE_ID)
         return
 
     await state.update_data(
@@ -115,16 +141,17 @@ async def process_student_number(
     )
     await state.set_state(RegistrationStates.full_name)
     await message.answer(
-        f"✅ شماره دانشجویی <code>{parsed.student_number}</code> ثبت شد "
-        f"(ورودی: <b>{parsed.entry_year}</b>).\n\n"
-        "حالا لطفاً <b>نام و نام خانوادگی</b> خود را ارسال کنید:",
+        MSG_REG_STUDENT_ID_ACCEPTED_PATTERN.format(
+            student_number=parsed.student_number,
+            entry_year=parsed.entry_year,
+        ),
         reply_markup=cancel_keyboard(),
     )
 
 
 async def process_student_number_invalid_type(message: Message) -> None:
     """Prompt user to enter student number as plain text."""
-    await message.answer("لطفاً شماره دانشجویی را به صورت متن ارسال کنید:")
+    await message.answer(MSG_REG_ERR_STUDENT_ID_TYPE)
 
 
 async def process_full_name(
@@ -137,31 +164,26 @@ async def process_full_name(
         return
     cleaned = " ".join(message.text.strip().split())
     if not (2 <= len(cleaned) <= 100):
-        await message.answer(
-            "❌ نام و نام خانوادگی باید بین ۲ تا ۱۰۰ کاراکتر باشد. لطفاً دوباره ارسال کنید:"
-        )
+        await message.answer(MSG_REG_ERR_NAME_LENGTH)
         return
 
     active_majors = await list_active_majors(session)
     if not active_majors:
         await state.clear()
-        await message.answer(
-            "⏳ در حال حاضر هیچ رشته فعالی در سیستم وجود ندارد. لطفاً بعداً تلاش کنید.",
-            reply_markup=ReplyKeyboardRemove(),
-        )
+        await message.answer(MSG_REG_NO_ACTIVE_MAJORS, reply_markup=ReplyKeyboardRemove())
         return
 
     await state.update_data(full_name=cleaned)
     await state.set_state(RegistrationStates.major)
     await message.answer(
-        "لطفاً <b>رشته تحصیلی</b> خود را از لیست زیر انتخاب کنید:",
+        MSG_REG_ASK_MAJOR,
         reply_markup=major_selection_inline_keyboard(active_majors),
     )
 
 
 async def process_full_name_invalid_type(message: Message) -> None:
     """Prompt user to send full name as text."""
-    await message.answer("لطفاً نام و نام خانوادگی را به صورت متن ارسال کنید:")
+    await message.answer(MSG_REG_ERR_NAME_TYPE)
 
 
 async def process_major(
@@ -174,17 +196,17 @@ async def process_major(
     major = await get_major_by_id(session, callback_data.major_id)
     if major is None or not major.is_active:
         active_majors = await list_active_majors(session)
-        await callback.answer("این رشته در حال حاضر غیرفعال است.", show_alert=True)
+        await callback.answer(MSG_REG_ERR_MAJOR_INACTIVE_ALERT, show_alert=True)
         if isinstance(callback.message, Message):
             if active_majors:
                 await callback.message.answer(
-                    "لطفاً یکی از رشته‌های فعال زیر را انتخاب کنید:",
+                    MSG_REG_ASK_ACTIVE_MAJOR_AGAIN,
                     reply_markup=major_selection_inline_keyboard(active_majors),
                 )
             else:
                 await state.clear()
                 await callback.message.answer(
-                    "⏳ هیچ رشته فعالی در سیستم نیست.",
+                    MSG_REG_NO_ACTIVE_MAJORS_SHORT,
                     reply_markup=ReplyKeyboardRemove(),
                 )
         return
@@ -194,7 +216,7 @@ async def process_major(
     await callback.answer()
     if isinstance(callback.message, Message):
         await callback.message.answer(
-            "لطفاً <b>جنسیت</b> خود را انتخاب کنید:",
+            MSG_REG_ASK_GENDER,
             reply_markup=gender_inline_keyboard(),
         )
 
@@ -203,10 +225,10 @@ async def process_major_fallback(message: Message, session: AsyncSession) -> Non
     """Remind user to select major using the inline buttons."""
     active_majors = await list_active_majors(session)
     if not active_majors:
-        await message.answer("⏳ در حال حاضر هیچ رشته فعالی در سیستم وجود ندارد.")
+        await message.answer(MSG_REG_NO_ACTIVE_MAJORS_SHORT)
         return
     await message.answer(
-        "لطفاً رشته تحصیلی خود را از دکمه‌های زیر انتخاب کنید:",
+        MSG_REG_MAJOR_FALLBACK,
         reply_markup=major_selection_inline_keyboard(active_majors),
     )
 
@@ -220,7 +242,7 @@ async def process_gender(
     try:
         gender = Gender(callback_data.value)
     except ValueError:
-        await callback.answer("گزینه نامعتبر است.", show_alert=True)
+        await callback.answer(MSG_REG_ERR_INVALID_OPTION_ALERT, show_alert=True)
         return
 
     await state.update_data(gender=gender.value)
@@ -228,8 +250,7 @@ async def process_gender(
     await callback.answer()
     if isinstance(callback.message, Message):
         await callback.message.answer(
-            "📸 لطفاً <b>تصویر کارت دانشجویی</b> خود را ارسال کنید.\n"
-            "<i>(حتماً به صورت عکس / Photo ارسال شود تا برای ادمین قابل بررسی باشد)</i>",
+            MSG_REG_ASK_CARD_PHOTO,
             reply_markup=cancel_keyboard(),
         )
 
@@ -237,7 +258,7 @@ async def process_gender(
 async def process_gender_fallback(message: Message) -> None:
     """Remind user to select gender using the inline buttons."""
     await message.answer(
-        "لطفاً جنسیت خود را از دکمه‌های زیر انتخاب کنید:",
+        MSG_REG_GENDER_FALLBACK,
         reply_markup=gender_inline_keyboard(),
     )
 
@@ -261,26 +282,19 @@ async def process_card_photo(message: Message, state: FSMContext) -> None:
     await state.set_state(RegistrationStates.confirm)
     await message.answer_photo(
         photo=file_id,
-        caption=(
-            "📋 <b>پیش‌نمایش اطلاعات ثبت‌نام</b>\n\n"
-            f"{summary}\n\n"
-            "اگر اطلاعات صحیح است، دکمه «✅ تایید و ارسال برای ادمین» را بزنید:"
-        ),
+        caption=MSG_REG_CONFIRM_PREVIEW_PATTERN.format(summary=summary),
         reply_markup=confirm_registration_keyboard(),
     )
 
 
 async def process_card_photo_as_document(message: Message) -> None:
     """Explain that student card must be sent as a Telegram photo, not a file."""
-    await message.answer(
-        "⚠️ لطفاً تصویر کارت دانشجویی را به صورت <b>عکس (Photo)</b> ارسال کنید، "
-        "نه به صورت فایل (File/Document)."
-    )
+    await message.answer(MSG_REG_ERR_PHOTO_AS_DOCUMENT)
 
 
 async def process_card_photo_invalid(message: Message) -> None:
     """Prompt user to send a valid student card photo."""
-    await message.answer("❌ لطفاً تصویر کارت دانشجویی را به صورت عکس ارسال کنید:")
+    await message.answer(MSG_REG_ERR_PHOTO_INVALID)
 
 
 async def handle_confirm_restart(callback: CallbackQuery, state: FSMContext) -> None:
@@ -290,18 +304,18 @@ async def handle_confirm_restart(callback: CallbackQuery, state: FSMContext) -> 
     await state.set_state(RegistrationStates.student_number)
     if isinstance(callback.message, Message):
         await callback.message.answer(
-            "🔄 لطفاً دوباره <b>شماره دانشجویی</b> خود را ارسال کنید:",
+            MSG_REG_RESTART_PROMPT,
             reply_markup=cancel_keyboard(),
         )
 
 
 async def handle_confirm_cancel(callback: CallbackQuery, state: FSMContext) -> None:
     """Cancel registration from the confirmation step."""
-    await callback.answer("لغو شد.")
+    await callback.answer(MSG_REG_CANCELLED_ALERT)
     await state.clear()
     if isinstance(callback.message, Message):
         await callback.message.answer(
-            "ثبت‌نام لغو شد. هر زمان خواستید با /start می‌توانید دوباره شروع کنید.",
+            MSG_REG_CANCELLED_TEXT,
             reply_markup=ReplyKeyboardRemove(),
         )
 
@@ -316,7 +330,7 @@ async def handle_confirm_submit(
     data = await state.get_data()
     required_keys = {"student_number", "full_name", "major_id", "gender", "card_photo_file_id"}
     if not required_keys.issubset(data):
-        await callback.answer("اطلاعات ثبت‌نام ناقص است. لطفاً دوباره شروع کنید.", show_alert=True)
+        await callback.answer(MSG_REG_INCOMPLETE_ALERT, show_alert=True)
         await state.clear()
         return
 
@@ -334,42 +348,39 @@ async def handle_confirm_submit(
             max_student_id_length=settings.max_student_id_length,
         )
     except InvalidMajorError:
-        await callback.answer("رشته انتخاب‌شده دیگر فعال نیست.", show_alert=True)
+        await callback.answer(MSG_REG_SUBMIT_MAJOR_INACTIVE_ALERT, show_alert=True)
         active_majors = await list_active_majors(session)
         if active_majors and isinstance(callback.message, Message):
             await state.set_state(RegistrationStates.major)
             await callback.message.answer(
-                "لطفاً یک رشته فعال از لیست زیر انتخاب کنید:",
+                MSG_REG_ASK_ACTIVE_MAJOR_AGAIN,
                 reply_markup=major_selection_inline_keyboard(active_majors),
             )
         else:
             await state.clear()
         return
     except DuplicateStudentNumberError:
-        await callback.answer("این شماره دانشجویی قبلاً ثبت شده است.", show_alert=True)
+        await callback.answer(MSG_REG_SUBMIT_DUPLICATE_ALERT, show_alert=True)
         await state.set_state(RegistrationStates.student_number)
         if isinstance(callback.message, Message):
             await callback.message.answer(
-                "⚠️ این شماره دانشجویی هم‌اکنون توسط کاربر دیگری ثبت شده است.\n"
-                "لطفاً شماره دانشجویی صحیح خود را ارسال کنید:",
+                MSG_REG_SUBMIT_DUPLICATE_TEXT,
                 reply_markup=cancel_keyboard(),
             )
         return
     except AlreadyRegisteredError:
-        await callback.answer("شما قبلاً ثبت‌نام کرده‌اید.", show_alert=True)
+        await callback.answer(MSG_REG_SUBMIT_ALREADY_ALERT, show_alert=True)
         await state.clear()
         return
 
     await state.clear()
-    await callback.answer("ثبت شد!")
+    await callback.answer(MSG_REG_SUBMIT_SUCCESS_ALERT)
 
     if isinstance(callback.message, Message):
         with contextlib.suppress(TelegramAPIError):
             await callback.message.edit_reply_markup(reply_markup=None)
         await callback.message.answer(
-            "✅ <b>درخواست ثبت‌نام شما با موفقیت ثبت شد!</b>\n\n"
-            "مدارک شما برای ادمین ارسال گردید. پس از تایید هویت، نتیجه به شما اطلاع داده شده "
-            "و اولین والد هم‌رشته برایتان انتخاب می‌شود.",
+            MSG_REG_SUBMIT_SUCCESS_TEXT,
             reply_markup=ReplyKeyboardRemove(),
         )
 
@@ -379,9 +390,7 @@ async def handle_confirm_submit(
 
 async def process_confirm_fallback(message: Message) -> None:
     """Remind user to use confirmation buttons."""
-    await message.answer(
-        "لطفاً یکی از دکمه‌های زیر پیش‌نمایش (تایید، ویرایش یا انصراف) را انتخاب کنید."
-    )
+    await message.answer(MSG_REG_CONFIRM_FALLBACK)
 
 
 def build_registration_router() -> Router:
