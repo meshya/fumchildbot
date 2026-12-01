@@ -15,16 +15,15 @@ from fumchild.services.registration import AdminStats
 # 1. Bot Profile Metadata (synced on startup unless overridden in .env)
 # ============================================================================
 
-DEFAULT_BOT_NAME = "ربات والد و فرزند دانشجویی"
+DEFAULT_BOT_NAME = "فرزند یابی فردوسی"
 DEFAULT_BOT_SHORT_DESCRIPTION = (
-    "همتایابی دانشجویی؛ اتصال دانشجویان جدید به هم‌رشته‌های سال بالایی "
+    "والدیابی فردوسی، به سرپرستی گرفتن ورودی های جدید "
     "بر اساس دو رقم آخر شماره دانشجویی"
 )
 DEFAULT_BOT_DESCRIPTION = (
-    "ربات همتایابی والد و فرزند دانشجویی 🎓\n\n"
+    "ربات والد و فرزند یابی دانشجویی 🎓\n\n"
     "• ثبت‌نام و تایید هویت با کارت دانشجویی\n"
     "• اتصال خودکار به نزدیک‌ترین دانشجوی سال بالایی هم‌رشته "
-    "(مقایسه دایره‌ای دو رقم آخر شماره دانشجویی)\n"
     "• امکان داشتن تا ۳ والد و سرپرستی تا ۳ فرزند"
 )
 
@@ -54,7 +53,7 @@ ADMIN_COMMAND_SPECS: tuple[tuple[str, str], ...] = (
 
 BTN_MY_PARENTS = "👨‍👧 والدهای من"
 BTN_MY_CHILDREN = "👶 فرزندان من"
-BTN_REQUEST_PARENT = "➕ درخواست والد جدید"
+BTN_REQUEST_PARENT = "😭 یکی من رو به سرپرستی بگیره "
 BTN_MY_PROFILE = "👤 پروفایل من"
 BTN_ADMIN_PANEL = "🛠 پنل ادمین"
 BTN_CANCEL = "❌ انصراف"
