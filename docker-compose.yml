@@ -1,0 +1,34 @@
+services:
+  bot:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: fumchild-bot
+    restart: unless-stopped
+    env_file:
+      - path: .env
+        required: false
+    volumes:
+      - fumchild_data:/app/data
+
+  postgres:
+    image: postgres:17-alpine
+    container_name: fumchild-postgres
+    profiles:
+      - postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-fumchild}
+      POSTGRES_USER: ${POSTGRES_USER:-fumchild}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-fumchild}
+    volumes:
+      - fumchild_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-fumchild} -d ${POSTGRES_DB:-fumchild}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  fumchild_data:
+  fumchild_pgdata:

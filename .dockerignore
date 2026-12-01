@@ -1,0 +1,15 @@
+.git/
+.venv/
+.pytest_cache/
+.ruff_cache/
+__pycache__/
+*.py[cod]
+.env
+data/
+*.db
+*.db-shm
+*.db-wal
+*.sqlite3
+tests/
+dist/
+build/
