@@ -39,6 +39,7 @@ def create_dispatcher(
     db_middleware = DatabaseMiddleware(session_factory)
     dp.message.outer_middleware(db_middleware)
     dp.callback_query.outer_middleware(db_middleware)
+    dp.inline_query.outer_middleware(db_middleware)
     dp.include_router(build_root_router())
     return dp
 

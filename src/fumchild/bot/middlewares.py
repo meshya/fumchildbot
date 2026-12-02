@@ -22,7 +22,9 @@ class DatabaseMiddleware(BaseMiddleware):
     ) -> Any:
         async with self._session_factory() as session:
             data["session"] = session
-            event_user: User | None = data.get("event_from_user")
+            event_user: User | None = data.get("event_from_user") or getattr(
+                event, "from_user", None
+            )
             if event_user is not None:
                 await sync_telegram_username(
                     session,

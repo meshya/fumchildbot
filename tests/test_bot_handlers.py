@@ -8,6 +8,7 @@ from aiogram.client.session.base import BaseSession
 from aiogram.enums import ParseMode
 from aiogram.methods import (
     AnswerCallbackQuery,
+    AnswerInlineQuery,
     EditMessageCaption,
     EditMessageReplyMarkup,
     EditMessageText,
@@ -28,6 +29,9 @@ from aiogram.types import (
     BotShortDescription,
     CallbackQuery,
     Chat,
+    InlineQuery,
+    InlineQueryResultArticle,
+    InputTextMessageContent,
     Message,
     PhotoSize,
     Update,
@@ -45,7 +49,7 @@ from fumchild.bot.callbacks import (
 )
 from fumchild.bot.keyboards import BTN_REQUEST_PARENT
 from fumchild.config import Settings
-from fumchild.db.models import Gender, StudentStatus
+from fumchild.db.models import Gender, ParentChildLink, StudentStatus
 from fumchild.services.majors import create_major, list_majors_with_counts
 from fumchild.services.registration import get_student_by_telegram_id, submit_registration
 
@@ -97,7 +101,13 @@ class RecordingSession(BaseSession):
             )
         if isinstance(
             method,
-            (AnswerCallbackQuery, EditMessageCaption, EditMessageReplyMarkup, EditMessageText),
+            (
+                AnswerCallbackQuery,
+                AnswerInlineQuery,
+                EditMessageCaption,
+                EditMessageReplyMarkup,
+                EditMessageText,
+            ),
         ):
             return True
         return True
@@ -443,3 +453,171 @@ async def test_configure_bot_metadata_syncs_profile_idempotently() -> None:
         for c in mock_session.calls
     )
     assert len([c for c in mock_session.calls if isinstance(c, SetMyCommands)]) == 2
+
+
+def _inline_query_update(update_id: int, *, user: User, query: str = "") -> Update:
+    return Update(
+        update_id=update_id,
+        inline_query=InlineQuery(
+            id=f"iq_{update_id}",
+            from_user=user,
+            query=query,
+            offset="",
+        ),
+    )
+
+
+async def test_inline_query_returns_single_family_result_and_handles_unapproved(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    settings = Settings(_env_file=None, bot_token="123456:TESTTOKEN", admin_telegram_id=[90001])
+
+    async with session_factory() as seed_session:
+        cs = await create_major(seed_session, name="مهندسی کامپیوتر")
+        parent = await submit_registration(
+            seed_session,
+            telegram_id=81001,
+            telegram_username="senior_ali",
+            raw_student_number="40110001",
+            full_name="Ali Parent",
+            major_id=cs.id,
+            gender=Gender.MALE,
+            card_photo_file_id="p_ali",
+        )
+        me = await submit_registration(
+            seed_session,
+            telegram_id=82001,
+            telegram_username="me_reza",
+            raw_student_number="40210001",
+            full_name="Reza Me",
+            major_id=cs.id,
+            gender=Gender.MALE,
+            card_photo_file_id="p_reza",
+        )
+        sister = await submit_registration(
+            seed_session,
+            telegram_id=82002,
+            telegram_username="sis_neda",
+            raw_student_number="40210002",
+            full_name="Neda Sister",
+            major_id=cs.id,
+            gender=Gender.FEMALE,
+            card_photo_file_id="p_neda",
+        )
+        brother = await submit_registration(
+            seed_session,
+            telegram_id=82003,
+            telegram_username="bro_sina",
+            raw_student_number="40210003",
+            full_name="Sina Brother",
+            major_id=cs.id,
+            gender=Gender.MALE,
+            card_photo_file_id="p_sina",
+        )
+        child = await submit_registration(
+            seed_session,
+            telegram_id=83001,
+            telegram_username="ch_mina",
+            raw_student_number="40310001",
+            full_name="Mina Child",
+            major_id=cs.id,
+            gender=Gender.FEMALE,
+            card_photo_file_id="p_mina",
+        )
+        pending_user = await submit_registration(
+            seed_session,
+            telegram_id=84001,
+            telegram_username="pending_u",
+            raw_student_number="40410001",
+            full_name="Pending User",
+            major_id=cs.id,
+            gender=Gender.MALE,
+            card_photo_file_id="p_pend",
+        )
+        for st in (parent, me, sister, brother, child):
+            st.status = StudentStatus.APPROVED
+        pending_user.status = StudentStatus.PENDING
+        await seed_session.flush()
+        seed_session.add_all(
+            [
+                ParentChildLink(
+                    parent_id=parent.id,
+                    child_id=me.id,
+                    parent_slot=1,
+                    child_slot=1,
+                    circular_distance=0,
+                ),
+                ParentChildLink(
+                    parent_id=parent.id,
+                    child_id=sister.id,
+                    parent_slot=1,
+                    child_slot=2,
+                    circular_distance=1,
+                ),
+                ParentChildLink(
+                    parent_id=parent.id,
+                    child_id=brother.id,
+                    parent_slot=1,
+                    child_slot=3,
+                    circular_distance=2,
+                ),
+                ParentChildLink(
+                    parent_id=me.id,
+                    child_id=child.id,
+                    parent_slot=1,
+                    child_slot=1,
+                    circular_distance=0,
+                ),
+            ]
+        )
+        await seed_session.commit()
+
+    mock_session = RecordingSession()
+    bot = Bot(
+        token=settings.bot_token,
+        session=mock_session,
+        default=DefaultBotProperties(parse_mode=ParseMode.HTML),
+    )
+    dp = create_dispatcher(settings=settings, session_factory=session_factory)
+    assert "inline_query" in dp.resolve_used_update_types()
+
+    # 1. Unregistered user gets 0 results + register button
+    await dp.feed_update(
+        bot, _inline_query_update(1, user=_user(99999, first_name="Anon"), query="")
+    )
+    ans_unreg = [c for c in mock_session.calls if isinstance(c, AnswerInlineQuery)][-1]
+    assert ans_unreg.results == []
+    assert ans_unreg.is_personal is True
+    assert ans_unreg.button is not None and ans_unreg.button.start_parameter == "start"
+
+    # 2. Pending user gets 0 results + pending button
+    mock_session.calls.clear()
+    await dp.feed_update(
+        bot, _inline_query_update(2, user=_user(84001, first_name="Pending"), query="family")
+    )
+    ans_pend = [c for c in mock_session.calls if isinstance(c, AnswerInlineQuery)][-1]
+    assert ans_pend.results == []
+    assert ans_pend.is_personal is True
+    assert ans_pend.button is not None
+
+    # 3. Approved user gets single InlineQueryResultArticle text message
+    mock_session.calls.clear()
+    await dp.feed_update(
+        bot, _inline_query_update(3, user=_user(82001, first_name="Reza", username="me_reza"))
+    )
+    ans_ok = [c for c in mock_session.calls if isinstance(c, AnswerInlineQuery)][-1]
+    assert ans_ok.is_personal is True
+    assert ans_ok.cache_time == 0
+    assert len(ans_ok.results) == 1
+
+    article = ans_ok.results[0]
+    assert isinstance(article, InlineQueryResultArticle)
+    content = article.input_message_content
+    assert isinstance(content, InputTextMessageContent)
+    assert content.parse_mode == ParseMode.HTML
+    assert "Ali Parent" in content.message_text
+    assert "Neda Sister" in content.message_text
+    assert "خواهر:" in content.message_text
+    assert "Sina Brother" in content.message_text
+    assert "برادر:" in content.message_text
+    assert "Mina Child" in content.message_text

@@ -80,6 +80,16 @@ class AdminStats:
     active_majors: int
 
 
+@dataclass(frozen=True, slots=True)
+class StudentFamily:
+    """Student together with their assigned parents, siblings, and children."""
+
+    student: Student
+    parents: list[Student]
+    siblings: list[Student]
+    children: list[Student]
+
+
 _MUTATION_LOCK = asyncio.Lock()
 
 
@@ -106,6 +116,48 @@ async def get_student_by_telegram_id(
     if with_relations:
         stmt = stmt.options(*_student_relations_options())
     return await session.scalar(stmt)
+
+
+async def get_student_family(
+    session: AsyncSession,
+    telegram_id: int,
+) -> StudentFamily | None:
+    """Fetch a student along with their parents, children, and deduplicated siblings."""
+    student = await get_student_by_telegram_id(session, telegram_id, with_relations=True)
+    if student is None:
+        return None
+
+    parents = [link.parent for link in student.parent_links]
+    children = [link.child for link in student.child_links]
+
+    parent_ids = [link.parent_id for link in student.parent_links]
+    siblings: list[Student] = []
+    if parent_ids and student.status == StudentStatus.APPROVED:
+        sibling_links = (
+            await session.scalars(
+                select(ParentChildLink)
+                .options(selectinload(ParentChildLink.child).selectinload(Student.major))
+                .join(Student, ParentChildLink.child_id == Student.id)
+                .where(
+                    ParentChildLink.parent_id.in_(parent_ids),
+                    ParentChildLink.child_id != student.id,
+                    Student.status == StudentStatus.APPROVED,
+                )
+                .order_by(ParentChildLink.parent_id.asc(), ParentChildLink.child_slot.asc())
+            )
+        ).all()
+        seen_ids: set[int] = set()
+        for link in sibling_links:
+            if link.child_id not in seen_ids:
+                seen_ids.add(link.child_id)
+                siblings.append(link.child)
+
+    return StudentFamily(
+        student=student,
+        parents=parents,
+        siblings=siblings,
+        children=children,
+    )
 
 
 async def get_student_by_student_number(

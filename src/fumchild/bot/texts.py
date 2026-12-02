@@ -9,7 +9,7 @@ from aiogram import html
 from fumchild.db.models import Gender, ParentChildLink, Student, StudentStatus
 from fumchild.services.majors import MajorSummary
 from fumchild.services.matching import MatchAssignment
-from fumchild.services.registration import AdminStats
+from fumchild.services.registration import AdminStats, StudentFamily
 
 # ============================================================================
 # 1. Bot Profile Metadata (synced on startup unless overridden in .env)
@@ -353,7 +353,32 @@ MSG_ADM_APPROVED_NO_PARENT = (
 )
 
 # ============================================================================
-# 8. Formatting Helpers
+# 8. Inline Query Texts & Patterns
+# ============================================================================
+
+INLINE_FAMILY_RESULT_ID = "family_summary"
+INLINE_BTN_REGISTER = "🎓 ثبت‌نام در ربات"
+INLINE_BTN_PENDING = "⏳ در انتظار تایید ادمین — مشاهده وضعیت"
+INLINE_BTN_REJECTED = "🔄 ثبت‌نام مجدد در ربات"
+
+INLINE_FAMILY_TITLE_PATTERN = "🌳 خانواده دانشگاهی {full_name}"
+INLINE_FAMILY_DESCRIPTION_PATTERN = (
+    "والدها: {parents_count} | خواهر و برادرها: {siblings_count} | فرزندان: {children_count}"
+)
+INLINE_FAMILY_HEADER_PATTERN = (
+    "🌳 <b>خانواده دانشگاهی {student_link}</b>\n"
+    "📚 رشته: <b>{major_name}</b> | ورودی: <b>{entry_year}</b>"
+)
+INLINE_FAMILY_PARENTS_TITLE = "👨‍👧 <b>والدها:</b>"
+INLINE_FAMILY_SIBLINGS_TITLE = "👫 <b>خواهر و برادرها:</b>"
+INLINE_FAMILY_CHILDREN_TITLE = "👶 <b>فرزندان:</b>"
+INLINE_FAMILY_PEER_LINE_PATTERN = "  {idx}. {role_label}: {contact} (ورودی {entry_year})"
+INLINE_FAMILY_NONE = "  — ندارد"
+SIBLING_LABEL_BROTHER = "برادر"
+SIBLING_LABEL_SISTER = "خواهر"
+
+# ============================================================================
+# 9. Formatting Helpers
 # ============================================================================
 
 
@@ -620,3 +645,65 @@ def format_rejection_notification(student: Student) -> str:
             reason=html.quote(student.rejection_reason)
         )
     return text
+
+
+def format_inline_family_title(family: StudentFamily) -> str:
+    """Format inline query article title."""
+    return INLINE_FAMILY_TITLE_PATTERN.format(full_name=family.student.full_name)
+
+
+def format_inline_family_description(family: StudentFamily) -> str:
+    """Format inline query article short preview description."""
+    return INLINE_FAMILY_DESCRIPTION_PATTERN.format(
+        parents_count=len(family.parents),
+        siblings_count=len(family.siblings),
+        children_count=len(family.children),
+    )
+
+
+def _format_inline_family_section(
+    title: str,
+    peers: list[Student],
+    *,
+    role_fn,
+) -> str:
+    if not peers:
+        return f"{title}\n{INLINE_FAMILY_NONE}"
+    lines = [
+        INLINE_FAMILY_PEER_LINE_PATTERN.format(
+            idx=idx,
+            role_label=role_fn(peer),
+            contact=format_telegram_contact(peer),
+            entry_year=peer.entry_year,
+        )
+        for idx, peer in enumerate(peers, start=1)
+    ]
+    return "\n".join([title, *lines])
+
+
+def format_inline_family_message(family: StudentFamily) -> str:
+    """Format single inline text message listing parents, sisters/brothers, and children."""
+    student = family.student
+    header = INLINE_FAMILY_HEADER_PATTERN.format(
+        student_link=format_telegram_contact(student),
+        major_name=html.quote(student.major.name),
+        entry_year=student.entry_year,
+    )
+    parents_section = _format_inline_family_section(
+        INLINE_FAMILY_PARENTS_TITLE,
+        family.parents,
+        role_fn=lambda _p: ROLE_LABEL_PARENT,
+    )
+    siblings_section = _format_inline_family_section(
+        INLINE_FAMILY_SIBLINGS_TITLE,
+        family.siblings,
+        role_fn=lambda s: (
+            SIBLING_LABEL_BROTHER if s.gender == Gender.MALE else SIBLING_LABEL_SISTER
+        ),
+    )
+    children_section = _format_inline_family_section(
+        INLINE_FAMILY_CHILDREN_TITLE,
+        family.children,
+        role_fn=lambda _c: ROLE_LABEL_CHILD,
+    )
+    return "\n\n".join([header, parents_section, siblings_section, children_section])
